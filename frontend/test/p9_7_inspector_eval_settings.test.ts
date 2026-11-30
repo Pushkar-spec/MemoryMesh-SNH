@@ -922,3 +922,850 @@ test(
     }
   }
 });
+
+// ---------------------------------------------------------------------------
+// Unit & Integration Tests for P9.7 Step 3: Evaluation Dashboard
+// ---------------------------------------------------------------------------
+
+const { EvaluationPage } = await import('../src/pages/EvaluationPage.tsx');
+const { SafeMarkdownViewer } = await import(
+  '../src/components/evaluation/SafeMarkdownViewer.tsx'
+);
+
+const SAMPLE_EVAL_SUMMARY = {
+  run_id: 'run-eval-20261116',
+  created_at: '2026-11-16T04:31:32Z',
+  mode: 'all',
+  systems: [
+    'B0 (naive RAG)',
+    'MM (structured)',
+    'MM (engine-only)',
+    'MM (e2e)',
+  ],
+  metrics: {
+    current_accuracy: {
+      'B0 (naive RAG)': 0.5849056,
+      'MM (structured)': 1.0,
+      'MM (engine-only)': 1.0,
+      'MM (e2e)': 0.849056,
+    },
+    as_of_accuracy: {
+      'B0 (naive RAG)': 0.363636,
+      'MM (structured)': 1.0,
+      'MM (engine-only)': 1.0,
+      'MM (e2e)': 0.90909,
+    },
+    history_accuracy: {
+      'B0 (naive RAG)': 0.181818,
+      'MM (structured)': 1.0,
+      'MM (engine-only)': 1.0,
+      'MM (e2e)': 1.0,
+    },
+    stale_answer_rate: {
+      'B0 (naive RAG)': 0.346938,
+      'MM (structured)': 0.0,
+      'MM (engine-only)': 0.0,
+      'MM (e2e)': 0.02,
+    },
+    conflict_recall: {
+      'B0 (naive RAG)': 0.8,
+      'MM (structured)': 1.0,
+      'MM (engine-only)': 1.0,
+      'MM (e2e)': 1.0,
+    },
+    conflict_false_alarm_rate: {
+      'B0 (naive RAG)': 0.613861,
+      'MM (structured)': 0.0,
+      'MM (engine-only)': 0.0,
+      'MM (e2e)': 0.0,
+    },
+    impact_recall: {
+      'B0 (naive RAG)': null,
+      'MM (structured)': 1.0,
+      'MM (engine-only)': 1.0,
+      'MM (e2e)': 1.0,
+    },
+    impact_precision: {
+      'B0 (naive RAG)': null,
+      'MM (structured)': 1.0,
+      'MM (engine-only)': 1.0,
+      'MM (e2e)': 1.0,
+    },
+    provenance_correctness: {
+      'B0 (naive RAG)': null,
+      'MM (structured)': 1.0,
+      'MM (engine-only)': 1.0,
+      'MM (e2e)': 0.9375,
+    },
+    abstention_accuracy: {
+      'B0 (naive RAG)': 0.2,
+      'MM (structured)': 1.0,
+      'MM (engine-only)': 1.0,
+      'MM (e2e)': 0.8,
+    },
+    engine_decision_accuracy: {
+      'B0 (naive RAG)': null,
+      'MM (structured)': 1.0,
+      'MM (engine-only)': 1.0,
+      'MM (e2e)': 1.0,
+    },
+    avg_llm_calls_per_question: {
+      'B0 (naive RAG)': 1.0,
+      'MM (structured)': 0.0,
+      'MM (engine-only)': 0.0,
+      'MM (e2e)': 1.68468,
+    },
+    avg_latency_per_question: {
+      'B0 (naive RAG)': 0.008022,
+      'MM (structured)': 0.000991,
+      'MM (engine-only)': 0.000468,
+      'MM (e2e)': 0.004361,
+    },
+  },
+  scenarios: 51,
+  questions: 111,
+};
+
+const SAMPLE_MARKDOWN_REPORT = `# MemoryMesh Evaluation Report & G2 Gate Verification
+
+**Execution Timestamp:** \`20261116_043132\`
+**Total Scenarios Evaluated:** 51
+**Total Questions Evaluated:** 111
+**G2 Gate Status:** **\`PASS\`**
+
+---
+
+## A. Executive Summary
+
+Resolving memory at write time achieves **100.0% Current Accuracy** and **0.0% Stale Answer Rate**.
+
+### Mode Execution Statuses
+| Mode | Required Role | Status | Description |
+| :--- | :--- | :---: | :--- |
+| \`structured\` | Canonical G2 Mode | **\`COMPLETED\`** | Canonical mode |
+| \`engine-only\` | Canonical G2 Mode | **\`COMPLETED\`** | Canonical mode |
+| \`e2e\` | Canonical G2 Mode | **\`COMPLETED\`** | Deterministic simulation |
+| \`baseline\` | Canonical G2 Mode | **\`COMPLETED\`** | Canonical mode |
+
+- Core metric 1: Deterministic resolution
+- Core metric 2: Auditable provenance graph
+`;
+
+function mountEvaluation(queryClient: QueryClient) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(EvaluationPage)
+      )
+    );
+  });
+  return {
+    container,
+    unmount: () => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    },
+  };
+}
+
+test('evaluation: SafeMarkdownViewer renders headings, lists, tables, and bold text safely', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SafeMarkdownViewer, { content: SAMPLE_MARKDOWN_REPORT })
+  );
+
+  // 1. Headings (h1, h2, h3)
+  assert.match(html, /<h1[^>]*>[\s\S]*?MemoryMesh Evaluation Report/);
+  assert.match(html, /<h2[^>]*>[\s\S]*?A\. Executive Summary/);
+  assert.match(html, /<h3[^>]*>[\s\S]*?Mode Execution Statuses/);
+
+  // 2. Bold and inline code elements
+  assert.match(html, /<strong[^>]*>100\.0% Current Accuracy<\/strong>/);
+  assert.match(html, /<code[^>]*>20261116_043132<\/code>/);
+
+  // 3. Table rendering with thead, tbody, th, td
+  assert.match(html, /<table[^>]*>/);
+  assert.match(html, /<th[^>]*>[\s\S]*?Required Role<\/th>/);
+  assert.match(html, /<td[^>]*>[\s\S]*?Canonical G2 Mode<\/td>/);
+  assert.match(html, /<td[^>]*>[\s\S]*?COMPLETED[\s\S]*?<\/td>/);
+
+  // 4. List elements
+  assert.match(html, /<ul[^>]*>/);
+  assert.match(html, /<li[^>]*>[\s\S]*?Deterministic resolution<\/li>/);
+
+  // 5. Horizontal rule
+  assert.match(html, /<hr[^>]*>/);
+});
+
+test(
+  'evaluation: EvaluationPage renders all 4 distinct systems and overview metadata',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(['evalSummary'], SAMPLE_EVAL_SUMMARY);
+  queryClient.setQueryData(['evalReport'], SAMPLE_MARKDOWN_REPORT);
+
+  try {
+    const { container, unmount } = mountEvaluation(queryClient);
+    unmountComponent = unmount;
+
+    // 1. Overview metadata cards
+    assert.match(container.textContent || '', /run-eval-20261116/);
+    assert.match(container.textContent || '', /51/);
+    assert.match(container.textContent || '', /111/);
+    assert.match(container.textContent || '', /all/);
+
+    // 2. Table headers for all 4 distinct systems
+    assert.match(container.textContent || '', /B0 \(naive RAG\)/);
+    assert.match(container.textContent || '', /MM \(structured\)/);
+    assert.match(container.textContent || '', /MM \(engine-only\)/);
+    assert.match(container.textContent || '', /MM \(e2e\)/);
+
+    // 3. System badges
+    assert.match(container.textContent || '', /Baseline/);
+    assert.match(container.textContent || '', /Canonical G2/);
+    assert.match(container.textContent || '', /Deterministic/);
+    assert.match(container.textContent || '', /Full System/);
+
+    // 4. Metrics values
+    assert.match(container.textContent || '', /Current Accuracy/);
+    assert.match(container.textContent || '', /58\.5%/);
+    assert.match(container.textContent || '', /100\.0%/);
+    assert.match(container.textContent || '', /84\.9%/);
+    assert.match(container.textContent || '', /Stale Answer Rate/);
+    assert.match(container.textContent || '', /34\.7%/);
+
+    // 5. Report markdown section
+    assert.match(container.textContent || '', /A\. Executive Summary/);
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownDOM();
+    }
+  }
+});
+
+test(
+  'evaluation: EvaluationPage handles null metrics as n/a without converting to zero',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(['evalSummary'], SAMPLE_EVAL_SUMMARY);
+  queryClient.setQueryData(['evalReport'], SAMPLE_MARKDOWN_REPORT);
+
+  try {
+    const { container, unmount } = mountEvaluation(queryClient);
+    unmountComponent = unmount;
+
+    // B0 has null for impact_recall, impact_precision, provenance_correctness
+    const naSpans = Array.from(container.querySelectorAll('span')).filter(
+      (el) => el.textContent === 'n/a'
+    );
+    assert.ok(
+      naSpans.length >= 4,
+      `Expected at least 4 n/a metric cells for B0, found ${naSpans.length}`
+    );
+
+    // Table rows
+    const rows = Array.from(container.querySelectorAll('tbody tr'));
+    const impactRow = rows.find((r) => r.textContent?.includes('Impact Recall'));
+    assert.ok(impactRow, 'Impact Recall row must exist in table');
+
+    // B0 column in Impact Recall row must be 'n/a', not '0%' or '0.0%'
+    const cells = Array.from(impactRow.querySelectorAll('td'));
+    assert.equal(cells[1].textContent?.trim(), 'n/a');
+    assert.notEqual(cells[1].textContent?.trim(), '0.0%');
+    assert.notEqual(cells[1].textContent?.trim(), '0%');
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownDOM();
+    }
+  }
+});
+
+test(
+  'evaluation: EvaluationPage renders loading, empty, and error states for summary',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  // 1. Loading state
+  const loadingClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  // Query with no data and pending promise simulates loading
+  loadingClient.prefetchQuery({
+    queryKey: ['evalSummary'],
+    queryFn: () => new Promise(() => {}),
+  });
+
+  try {
+    const { container, unmount } = mountEvaluation(loadingClient);
+    unmountComponent = unmount;
+    assert.ok(container.querySelector('.animate-spin'), 'Loading spinner must be rendered');
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownDOM();
+    }
+  }
+
+  // 2. Empty state: summary returns null -> 'No evaluation results found'
+  const emptyClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  emptyClient.setQueryData(['evalSummary'], null);
+  const { teardownDOM: teardownEmpty } = setupDOM();
+  try {
+    const { container, unmount } = mountEvaluation(emptyClient);
+    unmountComponent = unmount;
+    assert.match(container.textContent || '', /No evaluation results found/);
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownEmpty();
+    }
+  }
+
+  // 3. Missing/empty systems metadata -> explicit 'No evaluation systems found' state
+  const missingSystemsClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  missingSystemsClient.setQueryData(['evalSummary'], {
+    ...SAMPLE_EVAL_SUMMARY,
+    systems: [],
+  });
+  const { teardownDOM: teardownMissing } = setupDOM();
+  try {
+    const { container, unmount } = mountEvaluation(missingSystemsClient);
+    unmountComponent = unmount;
+    assert.match(container.textContent || '', /No evaluation systems found/);
+    assert.match(
+      container.textContent || '',
+      /Evaluation results do not contain system comparison metadata/
+    );
+    // Must NOT render invented columns or fallback table headers
+    assert.doesNotMatch(container.textContent || '', /B0 \(naive RAG\)/);
+    assert.doesNotMatch(container.textContent || '', /MM \(structured\)/);
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownMissing();
+    }
+  }
+
+  // 4. Undefined systems property -> explicit 'No evaluation systems found' state
+  const undefinedSystemsClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const summaryWithoutSystems = { ...SAMPLE_EVAL_SUMMARY };
+  delete (summaryWithoutSystems as Record<string, unknown>).systems;
+  undefinedSystemsClient.setQueryData(['evalSummary'], summaryWithoutSystems);
+  const { teardownDOM: teardownUndef } = setupDOM();
+  try {
+    const { container, unmount } = mountEvaluation(undefinedSystemsClient);
+    unmountComponent = unmount;
+    assert.match(container.textContent || '', /No evaluation systems found/);
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownUndef();
+    }
+  }
+
+  // 5. Error state
+  const errorClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const origGetSummary = api.getEvalSummary;
+  api.getEvalSummary = async () => {
+    throw new Error('Backend connection refused');
+  };
+  const { teardownDOM: teardownErr } = setupDOM();
+  try {
+    const { container, unmount } = mountEvaluation(errorClient);
+    unmountComponent = unmount;
+    await waitFor(() => {
+      assert.match(
+        container.textContent || '',
+        /Failed to load evaluation benchmark results/
+      );
+    });
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      try {
+        api.getEvalSummary = origGetSummary;
+      } finally {
+        await teardownErr();
+      }
+    }
+  }
+});
+
+test(
+  'evaluation: EvaluationPage handles report query failure independently without hiding metrics',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  const origGetReport = api.getEvalReport;
+  api.getEvalReport = async () => {
+    throw new Error('Report artifact missing on server');
+  };
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(['evalSummary'], SAMPLE_EVAL_SUMMARY);
+
+  try {
+    const { container, unmount } = mountEvaluation(queryClient);
+    unmountComponent = unmount;
+
+    // 1. Metrics table and overview cards MUST remain visible and populated
+    assert.match(container.textContent || '', /run-eval-20261116/);
+    assert.match(container.textContent || '', /Current Accuracy/);
+    assert.match(container.textContent || '', /58\.5%/);
+    assert.match(container.textContent || '', /100\.0%/);
+
+    // 2. Report section renders an isolated error callout with retry action
+    await waitFor(() => {
+      assert.match(
+        container.textContent || '',
+        /Failed to load evaluation Markdown report/
+      );
+      assert.match(
+        container.textContent || '',
+        /Report artifact missing on server/
+      );
+    });
+
+    const retryBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Retry Report')
+    );
+    assert.ok(retryBtn, 'Retry Report button must be rendered in report section');
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      try {
+        api.getEvalReport = origGetReport;
+      } finally {
+        await teardownDOM();
+      }
+    }
+  }
+});
+
+test(
+  'DOM interaction: EvaluationPage refresh action triggers refetch for both queries',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  let summaryFetchCount = 0;
+  let reportFetchCount = 0;
+
+  const origGetSummary = api.getEvalSummary;
+  const origGetReport = api.getEvalReport;
+
+  api.getEvalSummary = async () => {
+    summaryFetchCount++;
+    return SAMPLE_EVAL_SUMMARY;
+  };
+
+  api.getEvalReport = async () => {
+    reportFetchCount++;
+    return SAMPLE_MARKDOWN_REPORT;
+  };
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 0 } },
+  });
+  queryClient.setQueryData(['evalSummary'], SAMPLE_EVAL_SUMMARY);
+  queryClient.setQueryData(['evalReport'], SAMPLE_MARKDOWN_REPORT);
+
+  try {
+    const { container, unmount } = mountEvaluation(queryClient);
+    unmountComponent = unmount;
+
+    // Initial counts
+    assert.equal(summaryFetchCount, 0);
+    assert.equal(reportFetchCount, 0);
+
+    // 1. Click header Refresh button
+    const refreshBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Refresh')
+    ) as HTMLButtonElement;
+    assert.ok(refreshBtn, 'Header Refresh button must exist in DOM');
+
+    act(() => {
+      refreshBtn.click();
+    });
+
+    // Wait for both queries to refetch
+    await waitFor(() => {
+      assert.ok(summaryFetchCount >= 1, 'Expected api.getEvalSummary call');
+      assert.ok(reportFetchCount >= 1, 'Expected api.getEvalReport call');
+    });
+
+    // 2. Click report section Reload report button
+    const reloadReportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Reload report')
+    ) as HTMLButtonElement;
+    assert.ok(reloadReportBtn, 'Reload report button must exist in report section');
+
+    const prevReportCount = reportFetchCount;
+    act(() => {
+      reloadReportBtn.click();
+    });
+
+    await waitFor(() => {
+      assert.ok(reportFetchCount > prevReportCount, 'Expected report reload call');
+    });
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      try {
+        api.getEvalSummary = origGetSummary;
+        api.getEvalReport = origGetReport;
+      } finally {
+        await teardownDOM();
+      }
+    }
+  }
+});
+
+test(
+  'evaluation: SafeMarkdownViewer renders blockquotes, table alignment, and escaped pipes',
+  () => {
+  const content = `# Title
+
+> **Write-time memory resolution is superior**
+
+| Metric | Required Role | Status |
+| :--- | :---: | ---: |
+| 'make eval' \\| partial | Canonical G2 Mode | **\`COMPLETED\`** |
+
+- Root item
+  - Indented child
+`;
+
+  const html = renderToStaticMarkup(
+    React.createElement(SafeMarkdownViewer, { content })
+  );
+
+  // 1. Blockquote
+  assert.match(html, /<blockquote[^>]*>[\s\S]*?Write-time memory resolution/);
+
+  // 2. Table alignment classes
+  assert.match(html, /<th[^>]*class="[^"]*text-left[^"]*"[^>]*>Metric<\/th>/);
+  assert.match(html, /<th[^>]*class="[^"]*text-center[^"]*"[^>]*>Required Role<\/th>/);
+  assert.match(html, /<th[^>]*class="[^"]*text-right[^"]*"[^>]*>Status<\/th>/);
+
+  // 3. Escaped pipe inside cell '|' preserved without creating extra column
+  assert.match(html, /make eval.*\|.*partial/);
+
+  // 4. Nested list margin style
+  assert.match(html, /style="margin-left:\s*1\.25rem"/);
+});
+
+test(
+  'evaluation: SafeMarkdownViewer neutralizes raw HTML and blocks unsafe link schemes',
+  () => {
+  const content = `
+<script>alert("xss")</script>
+<img src="x" onerror="alert(1)" />
+[Safe Link](https://memorymesh.dev/docs)
+[Safe Mailto](mailto:support@memorymesh.dev)
+[Safe Root](/docs/eval)
+[Safe Fragment](#section-h)
+[Protocol Relative](//example.com/exploit)
+[UNC Path](\\\\attacker.com\\share)
+[Backslash Path](/docs\\page)
+[Malicious Script](javascript:alert('pwned'))
+[Obfuscated JS](java\tscript:alert('pwned'))
+[Encoded JS](%6a%61%76%61%73%63%72%69%70%74%3aalert(1))
+[Encoded Colon](javascript%3aalert(1))
+[Encoded Tab](java%09script:alert(1))
+[Data Payload](data:text/html,<script>alert(1)</script>)
+[VBScript](vbscript:msgbox('alert'))
+[File URL](file:///etc/passwd)
+[Blob URL](blob:https://example.com/uuid)
+`;
+
+  const html = renderToStaticMarkup(
+    React.createElement(SafeMarkdownViewer, { content })
+  );
+
+  // 1. Raw HTML tags are not created as HTML elements; must be escaped plain text
+  assert.doesNotMatch(html, /<script>/);
+  assert.doesNotMatch(html, /<img\s/);
+  assert.match(html, /&lt;script&gt;alert\(&quot;xss&quot;\)&lt;\/script&gt;/);
+
+  // 2. Safe links create anchor tags with target="_blank"
+  assert.match(
+    html,
+    new RegExp(
+      '<a href="https://memorymesh\\.dev/docs" ' +
+      'target="_blank" rel="noopener noreferrer"[^>]*>Safe Link</a>'
+    )
+  );
+  assert.match(
+    html,
+    new RegExp(
+      '<a href="mailto:support@memorymesh\\.dev" ' +
+      'target="_blank" rel="noopener noreferrer"[^>]*>Safe Mailto</a>'
+    )
+  );
+  assert.match(
+    html,
+    new RegExp(
+      '<a href="/docs/eval" ' +
+      'target="_blank" rel="noopener noreferrer"[^>]*>Safe Root</a>'
+    )
+  );
+  assert.match(
+    html,
+    new RegExp(
+      '<a href="#section-h" ' +
+      'target="_blank" rel="noopener noreferrer"[^>]*>Safe Fragment</a>'
+    )
+  );
+
+  // 3. Protocol-relative, UNC, and backslash paths are blocked as inert text
+  assert.doesNotMatch(html, /<a href="\/\//);
+  assert.doesNotMatch(html, /<a href="[^"]*\\\\/);
+  assert.match(html, /\[Protocol Relative\]\(\/\/example\.com\/exploit\)/);
+  assert.match(html, /\[UNC Path\]/);
+  assert.match(html, /\[Backslash Path\]/);
+
+  // 4. Dangerous, obfuscated, and percent-encoded schemes are neutralized as inert plain text
+  assert.doesNotMatch(html, /<a href="javascript:/i);
+  assert.doesNotMatch(html, /<a href="data:/i);
+  assert.doesNotMatch(html, /<a href="vbscript:/i);
+  assert.doesNotMatch(html, /<a href="file:/i);
+  assert.doesNotMatch(html, /<a href="blob:/i);
+  assert.doesNotMatch(html, /<a href="[^"]*%6a%61/i);
+  assert.doesNotMatch(html, /<a href="[^"]*javascript%3a/i);
+  assert.doesNotMatch(html, /<a href="[^"]*java%09/i);
+  assert.match(html, /\[Malicious Script\]\(javascript:alert/);
+  assert.match(html, /\[Obfuscated JS\]/);
+  assert.match(html, /\[Encoded JS\]\(%6a%61%76%61%73%63%72%69%70%74%3aalert\(1\)\)/);
+  assert.match(html, /\[Encoded Colon\]\(javascript%3aalert\(1\)\)/);
+  assert.match(html, /\[Encoded Tab\]\(java%09script:alert\(1\)\)/);
+  assert.match(html, /\[Data Payload\]\(data:text\/html/);
+  assert.match(html, /\[VBScript\]\(vbscript:msgbox/);
+  assert.match(html, /\[File URL\]\(file:\/\/\/etc\/passwd\)/);
+  assert.match(html, /\[Blob URL\]\(blob:https:\/\/example\.com\/uuid\)/);
+});
+
+test(
+  'DOM interaction: SafeMarkdownViewer code block copy button invokes clipboard API',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  let copiedText = '';
+  const originalClipboard = navigator.clipboard;
+  // Mock navigator.clipboard
+  Object.defineProperty(navigator, 'clipboard', {
+    value: {
+      writeText: async (text: string) => {
+        copiedText = text;
+      },
+    },
+    configurable: true,
+    writable: true,
+  });
+
+  try {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    unmountComponent = () => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    };
+
+    act(() => {
+      root.render(
+        React.createElement(SafeMarkdownViewer, {
+          content: '```json\n{"status": "ok"}\n```',
+        })
+      );
+    });
+
+    const copyBtn = container.querySelector(
+      'button[aria-label="Copy code block"]'
+    ) as HTMLButtonElement;
+    assert.ok(copyBtn, 'Copy button must be rendered in code block');
+
+    await act(async () => {
+      copyBtn.click();
+    });
+
+    assert.equal(copiedText, '{"status": "ok"}');
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      try {
+        Object.defineProperty(navigator, 'clipboard', {
+          value: originalClipboard,
+          configurable: true,
+          writable: true,
+        });
+      } finally {
+        await teardownDOM();
+      }
+    }
+  }
+});
+
+test(
+  'DOM interaction: EvaluationPage Retry Report button triggers report query refetch',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  let reportFetchCount = 0;
+  const origGetReport = api.getEvalReport;
+
+  api.getEvalReport = async () => {
+    reportFetchCount++;
+    if (reportFetchCount === 1) {
+      throw new Error('Transient server error');
+    }
+    return SAMPLE_MARKDOWN_REPORT;
+  };
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(['evalSummary'], SAMPLE_EVAL_SUMMARY);
+
+  try {
+    const { container, unmount } = mountEvaluation(queryClient);
+    unmountComponent = unmount;
+
+    // 1. Initial report fetch fails -> error banner with Retry Report button
+    await waitFor(() => {
+      assert.match(
+        container.textContent || '',
+        /Failed to load evaluation Markdown report/
+      );
+    });
+
+    const retryBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Retry Report')
+    ) as HTMLButtonElement;
+    assert.ok(retryBtn, 'Retry Report button must be rendered on report error');
+
+    // 2. Click Retry Report
+    act(() => {
+      retryBtn.click();
+    });
+
+    // 3. Second report query succeeds -> report markdown rendered
+    await waitFor(() => {
+      assert.ok(reportFetchCount >= 2, 'Expected at least 2 getEvalReport calls');
+      assert.match(
+        container.textContent || '',
+        /MemoryMesh Evaluation Report & G2 Gate Verification/
+      );
+    });
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      try {
+        api.getEvalReport = origGetReport;
+      } finally {
+        await teardownDOM();
+      }
+    }
+  }
+});
+
+test(
+  'evaluation: EvaluationPage preserves report display when summary query fails',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  const origGetSummary = api.getEvalSummary;
+  const origGetReport = api.getEvalReport;
+
+  api.getEvalSummary = async () => {
+    throw new Error('Database connection failed');
+  };
+  api.getEvalReport = async () => {
+    return SAMPLE_MARKDOWN_REPORT;
+  };
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(['evalReport'], SAMPLE_MARKDOWN_REPORT);
+
+  try {
+    const { container, unmount } = mountEvaluation(queryClient);
+    unmountComponent = unmount;
+
+    // 1. Summary section displays its isolated ErrorState
+    await waitFor(() => {
+      assert.match(
+        container.textContent || '',
+        /Failed to load evaluation benchmark results/
+      );
+    });
+
+    // 2. Report section is rendered independently and successfully
+    assert.match(
+      container.textContent || '',
+      /MemoryMesh Evaluation Report & G2 Gate Verification/
+    );
+    assert.match(
+      container.textContent || '',
+      /Resolving memory at write time achieves/
+    );
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      try {
+        api.getEvalSummary = origGetSummary;
+        api.getEvalReport = origGetReport;
+      } finally {
+        await teardownDOM();
+      }
+    }
+  }
+});
