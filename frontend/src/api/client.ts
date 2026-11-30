@@ -57,7 +57,7 @@ export class ApiError extends Error {
  * or respects VITE_API_BASE when provided in environment.
  */
 function getApiBaseUrl(): string {
-  const envBase = import.meta.env.VITE_API_BASE;
+  const envBase = import.meta.env?.VITE_API_BASE;
   if (!envBase) return '';
   // Strip trailing slash if present
   return envBase.endsWith('/') ? envBase.slice(0, -1) : envBase;
@@ -250,7 +250,9 @@ export const api = {
     apiRequest<EvalSummary>('/api/eval/latest'),
 
   getEvalReport: (): Promise<string> =>
-    apiRequest<string>('/api/eval/report'),
+    apiRequest<string>('/api/eval/latest/report', {
+      headers: { Accept: 'text/markdown, text/plain, */*' },
+    }),
 
   // Write operations
   ingest: (body: IngestRequest): Promise<IngestReport> =>

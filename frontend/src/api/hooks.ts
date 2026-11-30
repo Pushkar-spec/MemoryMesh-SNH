@@ -29,6 +29,8 @@ import {
   type DecisionLogEntry,
   type DisputeView,
   type ResolveDisputeRequest,
+  type LLMCallLog,
+  type EvalSummary,
   type ApiError,
 } from './client';
 
@@ -54,7 +56,12 @@ export const queryKeys = {
     limit?: number;
     offset?: number;
   }) => ['decisions', params] as const,
-  llmCalls: (params?: Record<string, unknown>) => ['llmCalls', params] as const,
+  llmCalls: (params?: {
+    prompt_id?: string;
+    status?: string;
+    limit?: number;
+    offset?: number;
+  }) => ['llmCalls', params] as const,
   evalSummary: ['evalSummary'] as const,
   evalReport: ['evalReport'] as const,
 };
@@ -214,6 +221,57 @@ export function useDecisions(
     queryKey: queryKeys.decisions(params),
     queryFn: () => api.getDecisions(params),
     ...options,
+  });
+}
+
+// ==============================================================================
+// LLM Inspector & Evaluation Query Hooks (P9.7)
+// ==============================================================================
+
+/**
+ * Retrieve auditable logs of LLM provider calls with optional filtering (P9.7).
+ */
+export function useLLMCalls(
+  params?: {
+    prompt_id?: string;
+    status?: string;
+    limit?: number;
+    offset?: number;
+  },
+  options?: Omit<UseQueryOptions<LLMCallLog[], ApiError>, 'queryKey' | 'queryFn'>
+) {
+  return useQuery<LLMCallLog[], ApiError>({
+    ...options,
+    queryKey: queryKeys.llmCalls(params),
+    queryFn: () => api.getLLMCalls(params),
+  });
+}
+
+/**
+ * Retrieve latest evaluation benchmark summary and system comparison (P9.7).
+ */
+export function useEvalSummary(
+  options?: Omit<UseQueryOptions<EvalSummary, ApiError>, 'queryKey' | 'queryFn'>
+) {
+  return useQuery<EvalSummary, ApiError>({
+    staleTime: 60 * 1000,
+    ...options,
+    queryKey: queryKeys.evalSummary,
+    queryFn: () => api.getEvalSummary(),
+  });
+}
+
+/**
+ * Retrieve raw Markdown evaluation report content (P9.7).
+ */
+export function useEvalReport(
+  options?: Omit<UseQueryOptions<string, ApiError>, 'queryKey' | 'queryFn'>
+) {
+  return useQuery<string, ApiError>({
+    staleTime: 60 * 1000,
+    ...options,
+    queryKey: queryKeys.evalReport,
+    queryFn: () => api.getEvalReport(),
   });
 }
 

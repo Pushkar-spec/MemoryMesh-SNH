@@ -57,8 +57,13 @@ def get_latest_eval() -> EvalSummary:
     for sys_key, sys_data in raw_metrics.items():
         if not isinstance(sys_data, dict):
             continue
-        sys_id = str(sys_data.get("system_id") or sys_key)
-        systems.append(sys_id)
+        # Use stable system key as distinct identifier to prevent collisions
+        # among MemoryMesh variants sharing system_id="MM".
+        sys_id = str(sys_key).strip() or str(
+            sys_data.get("system_name") or sys_data.get("system_id") or "unknown"
+        )
+        if sys_id not in systems:
+            systems.append(sys_id)
 
         for metric_name, val in sys_data.items():
             if metric_name in ("system_id", "system_name", "retrieval_method"):
