@@ -1769,3 +1769,585 @@ test(
     }
   }
 });
+
+
+// ---------------------------------------------------------------------------
+// Unit & Integration Tests for P9.7 Step 4: Settings Page
+// ---------------------------------------------------------------------------
+
+const { SettingsPage } = await import('../src/pages/SettingsPage.tsx');
+
+const SAMPLE_CATALOG = {
+  sources: [
+    {
+      id: 'sysadmin_priya',
+      name: 'Priya (Sysadmin)',
+      type: 'admin' as const,
+      reliability: 0.9,
+      notes: 'Primary infrastructure maintainer',
+    },
+    {
+      id: 'intern_chat',
+      name: 'Intern (Chat)',
+      type: 'chat' as const,
+      reliability: 0.3,
+      notes: '',
+    },
+  ],
+  attributes: [
+    {
+      attribute: 'python_version',
+      description: 'Python runtime version on a server',
+      cardinality: 'single' as const,
+      value_type: 'version' as const,
+      half_life_days: null,
+      allowed_values: [],
+      aliases: ['python', 'runtime'],
+    },
+    {
+      attribute: 'service_status',
+      description: 'Operational status',
+      cardinality: 'single' as const,
+      value_type: 'enum' as const,
+      half_life_days: 14,
+      allowed_values: ['up', 'down', 'degraded', 'maintenance'],
+      aliases: ['status'],
+    },
+    {
+      attribute: 'runs_service',
+      description: 'Services hosted on a server',
+      cardinality: 'multi' as const,
+      value_type: 'text' as const,
+      half_life_days: null,
+      allowed_values: [],
+      aliases: [],
+    },
+  ],
+  entities: [
+    {
+      name: 'Server A',
+      type: 'server',
+      aliases: ['srv-a', 'server-a', 'the main API box'],
+    },
+    {
+      name: 'Library X',
+      type: 'library',
+      aliases: [],
+    },
+  ],
+  thresholds: {
+    min_extract_confidence: 0.4,
+    replace_margin: 0.8,
+    reject_ratio: 0.5,
+    revert_margin: 1.0,
+    max_confidence: 0.99,
+    review_penalty: 0.5,
+    stale_floor: 0.3,
+    dispute_autoresolve_ratio: 0.5,
+  },
+  ablation: {
+    use_temporal: true,
+    use_trust: true,
+    use_cardinality: true,
+    use_context: false,
+    use_propagation: true,
+  },
+};
+
+function mountSettings(queryClient: QueryClient) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(SettingsPage)
+      )
+    );
+  });
+  return {
+    container,
+    unmount: () => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    },
+  };
+}
+
+test(
+  'settings: SettingsPage renders all configuration sections and human-readable labels',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(['catalog'], SAMPLE_CATALOG);
+
+  try {
+    const { container, unmount } = mountSettings(queryClient);
+    unmountComponent = unmount;
+    const text = container.textContent || '';
+
+    // 1. Page header & read-only indicator
+    assert.match(text, /System Settings/);
+    assert.match(text, /Read-only/);
+
+    // 2. Section titles
+    assert.match(text, /Engine Thresholds/);
+    assert.match(text, /Ablation Flags/);
+    assert.match(text, /Source Reliabilities/);
+    assert.match(text, /Attribute Catalog/);
+    assert.match(text, /Curated Entity Aliases/);
+
+    // 3. Threshold labels and formatted numbers
+    assert.match(text, /Min Extract Confidence/);
+    assert.match(text, /0\.40/);
+    assert.match(text, /Replace Margin/);
+    assert.match(text, /0\.80/);
+    assert.match(text, /Max Confidence/);
+    assert.match(text, /0\.99/);
+
+    // 4. Ablation flags & boolean states
+    assert.match(text, /Temporal Validity Windows/);
+    assert.match(text, /Context Scope Isolation/);
+    assert.match(text, /Enabled/);
+    assert.match(text, /Disabled/);
+
+    // 5. Sources & reliability scores
+    assert.match(text, /Priya \(Sysadmin\)/);
+    assert.match(text, /sysadmin_priya/);
+    assert.match(text, /90\.0%/);
+    assert.match(text, /Primary infrastructure maintainer/);
+    assert.match(text, /Intern \(Chat\)/);
+    assert.match(text, /30\.0%/);
+
+    // 6. Attributes, half-life, cardinality, allowed values, aliases
+    assert.match(text, /python_version/);
+    assert.match(text, /service_status/);
+    assert.match(text, /14 days/);
+    assert.match(text, /degraded/);
+    assert.match(text, /runs_service/);
+    assert.match(text, /multi/);
+
+    // 7. Curated entity aliases
+    assert.match(text, /Server A/);
+    assert.match(text, /srv-a/);
+    assert.match(text, /the main API box/);
+    assert.match(text, /Library X/);
+
+    // 8. Strictly read-only: no editable form inputs
+    assert.equal(container.querySelectorAll('input').length, 0);
+    assert.equal(container.querySelectorAll('textarea').length, 0);
+    assert.equal(container.querySelectorAll('select').length, 0);
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownDOM();
+    }
+  }
+});
+
+test(
+  'settings: distinguishes zero values from unset/null values across schema types',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(['catalog'], {
+    sources: [
+      {
+        id: 'untrusted_bot',
+        name: 'Untrusted Bot',
+        type: 'agent' as const,
+        reliability: 0,
+        notes: '',
+      },
+    ],
+    attributes: [
+      {
+        attribute: 'zero_ttl_attr',
+        description: 'Zero half-life vs unset check',
+        cardinality: 'single' as const,
+        value_type: 'text' as const,
+        half_life_days: 0,
+        allowed_values: [],
+        aliases: [],
+      },
+      {
+        attribute: 'unset_ttl_attr',
+        description: 'Null half-life check',
+        cardinality: 'single' as const,
+        value_type: 'text' as const,
+        half_life_days: null,
+        allowed_values: [],
+        aliases: [],
+      },
+    ],
+    entities: [
+      {
+        name: 'Orphan Box',
+        type: 'server',
+        aliases: [],
+      },
+    ],
+    thresholds: {
+      min_extract_confidence: 0,
+      reject_ratio: null,
+      stale_floor: undefined,
+      custom_precision_threshold: 0.875,
+    },
+    ablation: {
+      use_temporal: true,
+      use_trust: false,
+      experimental_flag: null,
+    },
+  });
+
+  try {
+    const { container, unmount } = mountSettings(queryClient);
+    unmountComponent = unmount;
+    const text = container.textContent || '';
+
+    // Zero numeric threshold preserved as 0.00 (not treated as Unset)
+    assert.match(text, /Min Extract Confidence/);
+    assert.match(text, /0\.00/);
+    assert.match(text, /0\.875/);
+
+    // Null / undefined threshold and ablation fields explicitly marked Unset
+    assert.match(text, /Reject Ratio/);
+    assert.match(text, /Stale Floor/);
+    assert.match(text, /Experimental Flag/);
+    assert.match(text, /Unset/);
+
+    // Zero source reliability renders as 0.0%
+    assert.match(text, /0\.0%/);
+
+    // Attribute half-life: 0 days vs No decay (unset)
+    assert.match(text, /0 days/);
+    assert.match(text, /No decay \(unset\)/);
+
+    // Empty notes and aliases handled explicitly
+    assert.match(text, /No notes/);
+    assert.match(text, /No aliases/);
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownDOM();
+    }
+  }
+});
+
+test(
+  'settings: filters out sensitive keys and never exposes secrets in the DOM',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(['catalog'], {
+    ...SAMPLE_CATALOG,
+    thresholds: {
+      ...SAMPLE_CATALOG.thresholds,
+      api_key: 'sk-live-secret-999',
+      ANTHROPIC_API_KEY: 'sk-ant-secret-123',
+      auth_token: 'bearer-tok-xyz',
+      client_secret: 'super-secret-value',
+      db_password: 'pg-password-999',
+      private_key: '-----BEGIN PRIVATE KEY-----',
+    },
+    ablation: {
+      ...SAMPLE_CATALOG.ablation,
+      credentials: 'admin:secretpass',
+      internal_auth: true,
+    },
+    entities: [
+      {
+        name: 'Server A',
+        type: 'server',
+        aliases: ['srv-a'],
+        api_key: 'entity-secret-key',
+        secret_token: 'entity-secret-tok',
+      },
+    ],
+  });
+
+  try {
+    const { container, unmount } = mountSettings(queryClient);
+    unmountComponent = unmount;
+    const html = container.innerHTML;
+    const text = container.textContent || '';
+
+    // Safe canonical values still render
+    assert.match(text, /Min Extract Confidence/);
+    assert.match(text, /Server A/);
+
+    // Sensitive keys and secret values MUST NEVER appear in HTML or text
+    const forbiddenStrings = [
+      'sk-live-secret-999',
+      'sk-ant-secret-123',
+      'bearer-tok-xyz',
+      'super-secret-value',
+      'pg-password-999',
+      'BEGIN PRIVATE KEY',
+      'admin:secretpass',
+      'entity-secret-key',
+      'entity-secret-tok',
+      'ANTHROPIC_API_KEY',
+      'client_secret',
+      'db_password',
+      'auth_token',
+    ];
+    for (const secret of forbiddenStrings) {
+      assert.doesNotMatch(
+        html,
+        new RegExp(secret),
+        `Sensitive string "${secret}" must not appear in Settings DOM`
+      );
+    }
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownDOM();
+    }
+  }
+});
+
+test(
+  'settings: handles partially empty sections without hiding populated configuration',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(['catalog'], {
+    sources: SAMPLE_CATALOG.sources,
+    attributes: [],
+    entities: [],
+    thresholds: {},
+    ablation: {},
+  });
+
+  try {
+    const { container, unmount } = mountSettings(queryClient);
+    unmountComponent = unmount;
+    const text = container.textContent || '';
+
+    // Populated section still renders
+    assert.match(text, /Priya \(Sysadmin\)/);
+
+    // Empty sub-sections display clear notices
+    assert.match(text, /No engine thresholds reported/);
+    assert.match(text, /No ablation flags reported/);
+    assert.match(text, /No attribute definitions configured/);
+    assert.match(text, /No curated entity aliases configured/);
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownDOM();
+    }
+  }
+});
+
+test(
+  'settings: SettingsPage renders loading, empty, and error states with retry interaction',
+  async () => {
+  // 1. Loading state
+  const { teardownDOM: teardownLoading } = setupDOM();
+  let unmountComponent = () => {};
+  const loadingClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  loadingClient.prefetchQuery({
+    queryKey: ['catalog'],
+    queryFn: () => new Promise(() => {}),
+  });
+
+  try {
+    const { container, unmount } = mountSettings(loadingClient);
+    unmountComponent = unmount;
+    assert.ok(
+      container.querySelector('.animate-spin'),
+      'Loading spinner must be rendered while fetching catalog'
+    );
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownLoading();
+    }
+  }
+
+  // 2. Empty state when catalog is empty
+  const { teardownDOM: teardownEmpty } = setupDOM();
+  const emptyClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  emptyClient.setQueryData(['catalog'], {
+    sources: [],
+    attributes: [],
+    entities: [],
+    thresholds: {},
+    ablation: {},
+  });
+
+  try {
+    const { container, unmount } = mountSettings(emptyClient);
+    unmountComponent = unmount;
+    assert.match(
+      container.textContent || '',
+      /No configuration catalog available/
+    );
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownEmpty();
+    }
+  }
+
+  // 3. Unavailable state when catalog is null
+  const { teardownDOM: teardownNull } = setupDOM();
+  const nullClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  nullClient.setQueryData(['catalog'], null);
+
+  try {
+    const { container, unmount } = mountSettings(nullClient);
+    unmountComponent = unmount;
+    assert.match(
+      container.textContent || '',
+      /No configuration catalog available/
+    );
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      await teardownNull();
+    }
+  }
+
+  // 4. Error state and Retry button interaction
+  const { teardownDOM: teardownErr } = setupDOM();
+  const origGetCatalog = api.getCatalog;
+  let fetchCount = 0;
+
+  api.getCatalog = async () => {
+    fetchCount++;
+    if (fetchCount === 1) {
+      throw new Error('Catalog service unavailable');
+    }
+    return SAMPLE_CATALOG;
+  };
+
+  const errorClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  try {
+    const { container, unmount } = mountSettings(errorClient);
+    unmountComponent = unmount;
+
+    await waitFor(() => {
+      assert.match(
+        container.textContent || '',
+        /Failed to load system settings/
+      );
+      assert.match(
+        container.textContent || '',
+        /Catalog service unavailable/
+      );
+    });
+
+    const retryBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Retry')
+    ) as HTMLButtonElement;
+    assert.ok(retryBtn, 'Retry button must be rendered on catalog error');
+
+    act(() => {
+      retryBtn.click();
+    });
+
+    await waitFor(() => {
+      assert.ok(fetchCount >= 2, 'Retry button must refetch api.getCatalog');
+      assert.match(container.textContent || '', /Min Extract Confidence/);
+      assert.match(container.textContent || '', /Priya \(Sysadmin\)/);
+    });
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      try {
+        api.getCatalog = origGetCatalog;
+      } finally {
+        await teardownErr();
+      }
+    }
+  }
+});
+
+test(
+  'DOM interaction: SettingsPage Refresh button triggers catalog refetch',
+  async () => {
+  const { teardownDOM } = setupDOM();
+  let unmountComponent = () => {};
+
+  let catalogFetchCount = 0;
+  const origGetCatalog = api.getCatalog;
+  api.getCatalog = async () => {
+    catalogFetchCount++;
+    return SAMPLE_CATALOG;
+  };
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 0 } },
+  });
+  queryClient.setQueryData(['catalog'], SAMPLE_CATALOG);
+
+  try {
+    const { container, unmount } = mountSettings(queryClient);
+    unmountComponent = unmount;
+
+    assert.equal(catalogFetchCount, 0);
+
+    const refreshBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Refresh')
+    ) as HTMLButtonElement;
+    assert.ok(refreshBtn, 'Header Refresh button must exist in DOM');
+
+    act(() => {
+      refreshBtn.click();
+    });
+
+    await waitFor(() => {
+      assert.ok(catalogFetchCount >= 1, 'Expected api.getCatalog refetch on click');
+    });
+  } finally {
+    try {
+      unmountComponent();
+    } finally {
+      try {
+        api.getCatalog = origGetCatalog;
+      } finally {
+        await teardownDOM();
+      }
+    }
+  }
+});
